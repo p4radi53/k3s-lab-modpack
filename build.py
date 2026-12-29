@@ -111,7 +111,7 @@ def main():
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("modrinth.index.json", json.dumps(index, indent=1))
         z.writestr("overrides/servers.dat", servers_dat(pack["multiplayer"]["name"], pack["multiplayer"]["address"]))
-        for path in sorted((ROOT / "overrides").rglob("*")):
+        for path in sorted([*(ROOT / "overrides").rglob("*"), *(ROOT / "server-overrides").rglob("*")]):
             if path.is_file():
                 z.write(path, path.relative_to(ROOT).as_posix())
     print(f"{out.name}: {len(files)} files")

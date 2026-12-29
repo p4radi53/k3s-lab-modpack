@@ -1,0 +1,8 @@
+_version = 6
+
+[server]
+	maxGenerationRequestDistance = 256
+	maxSyncOnLoadRequestDistance = 256
+
+[common.multiThreading]
+	numberOfThreads = 1
