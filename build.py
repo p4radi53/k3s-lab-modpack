@@ -39,7 +39,8 @@ def env(side):
 def main():
     version = sys.argv[1] if len(sys.argv) > 1 else "dev"
     pack = tomllib.loads((ROOT / "pack.toml").read_text())
-    sections = {"mods": "mods", "client": "mods", "resourcepacks": "resourcepacks", "shaderpacks": "shaderpacks"}
+    sections = {"mods": "mods", "server": "mods", "client": "mods", "resourcepacks": "resourcepacks", "shaderpacks": "shaderpacks"}
+    pinned = {"server": "client", "client": "server", "resourcepacks": "server", "shaderpacks": "server"}
     entries = [(sec, slug, vid) for sec in sections for slug, vid in pack.get(sec, {}).items()]
 
     versions = {v["id"]: v for v in get("versions", ids=[vid for _, _, vid in entries])}
@@ -61,8 +62,8 @@ def main():
             for dep in v["dependencies"]:
                 if dep["dependency_type"] == "required" and dep.get("project_id") and dep["project_id"] not in in_pack:
                     errors.append(f"{slug}: required dependency {dep['project_id']} is missing")
-        client = env(p["client_side"]) if sec in ("mods", "client") else "required"
-        server = env(p["server_side"]) if sec == "mods" else "unsupported"
+        client = {"mods": env(p["client_side"]), "client": env(p["client_side"]), "server": "unsupported"}.get(sec, "required")
+        server = {"mods": env(p["server_side"]), "server": "required"}.get(sec, "unsupported")
         f = next((f for f in v["files"] if f["primary"]), v["files"][0])
         files.append({
             "path": f"{sections[sec]}/{f['filename']}",
@@ -74,18 +75,27 @@ def main():
     if errors:
         sys.exit("\n".join(errors))
 
-    # Modrinth sides are per project; a library must go wherever a mod that needs it goes.
-    by_project = {versions[vid]["project_id"]: f for (_, _, vid), f in zip(entries, files)}
+    # Modrinth sides are per project; a library must go wherever a mod that needs it goes,
+    # unless pack.toml keeps it off that side on purpose.
+    by_project = {versions[vid]["project_id"]: (slug, sec, f) for (sec, slug, vid), f in zip(entries, files)}
     changed = True
     while changed:
         changed = False
-        for (_, _, vid), f in zip(entries, files):
+        for (_, slug, vid), f in zip(entries, files):
             for dep in versions[vid]["dependencies"]:
-                lib = by_project.get(dep.get("project_id")) if dep["dependency_type"] == "required" else None
+                if dep["dependency_type"] != "required" or dep.get("project_id") not in by_project:
+                    continue
+                lib_slug, lib_sec, lib = by_project[dep["project_id"]]
                 for side in ("client", "server"):
-                    if lib and f["env"][side] != "unsupported" and lib["env"][side] == "unsupported":
+                    if f["env"][side] == "unsupported" or lib["env"][side] != "unsupported":
+                        continue
+                    if pinned.get(lib_sec) == side:
+                        errors.append(f"{slug} needs {lib_slug} on the {side}, but [{lib_sec}] keeps it off")
+                    else:
                         lib["env"][side] = "required"
                         changed = True
+    if errors:
+        sys.exit("\n".join(sorted(set(errors))))
 
     index = {
         "formatVersion": 1,
@@ -100,7 +110,7 @@ def main():
     out.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("modrinth.index.json", json.dumps(index, indent=1))
-        z.writestr("overrides/servers.dat", servers_dat(pack["server"]["name"], pack["server"]["address"]))
+        z.writestr("overrides/servers.dat", servers_dat(pack["multiplayer"]["name"], pack["multiplayer"]["address"]))
         for path in sorted((ROOT / "overrides").rglob("*")):
             if path.is_file():
                 z.write(path, path.relative_to(ROOT).as_posix())
