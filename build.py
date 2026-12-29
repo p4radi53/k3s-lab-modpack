@@ -74,6 +74,19 @@ def main():
     if errors:
         sys.exit("\n".join(errors))
 
+    # Modrinth sides are per project; a library must go wherever a mod that needs it goes.
+    by_project = {versions[vid]["project_id"]: f for (_, _, vid), f in zip(entries, files)}
+    changed = True
+    while changed:
+        changed = False
+        for (_, _, vid), f in zip(entries, files):
+            for dep in versions[vid]["dependencies"]:
+                lib = by_project.get(dep.get("project_id")) if dep["dependency_type"] == "required" else None
+                for side in ("client", "server"):
+                    if lib and f["env"][side] != "unsupported" and lib["env"][side] == "unsupported":
+                        lib["env"][side] = "required"
+                        changed = True
+
     index = {
         "formatVersion": 1,
         "game": "minecraft",
